@@ -174,4 +174,8 @@ GLOSSARY.md
 
 # Artefatos de runtime do pipeline
 pipeline.sqlite3
+# WAL/SHM/jornal do SQLite
+pipeline.sqlite3-*
 *.sqlite3-journal
+# Saída final do export
+ptGB.json
