@@ -44,7 +44,10 @@ def test_configure_logging_levels():
 
 
 def test_translate_queue_logs(caplog, tmp_path, monkeypatch):
+    calls = {"n": 0}
+
     def fake_chat_completions(endpoint, system_prompt, user_prompt, **kwargs):
+        calls["n"] += 1
         return f"PT: {user_prompt}"
 
     monkeypatch.setattr(
@@ -60,6 +63,7 @@ def test_translate_queue_logs(caplog, tmp_path, monkeypatch):
         con.close()
 
     assert summary["translated"] == 3
+    assert calls["n"] == 2
     records = [(rec.levelno, rec.getMessage()) for rec in caplog.records]
     assert any(
         level == logging.INFO and "lote com 3 string(s)" in message
