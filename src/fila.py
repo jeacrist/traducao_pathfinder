@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     value TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'pendente'
         CHECK (state IN ('pendente', 'traduzida', 'revisada', 'falhou')),
+    traducao TEXT,
     attempts INTEGER NOT NULL DEFAULT 0,
     error TEXT,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -26,6 +27,12 @@ def conectar(caminho: str | Path) -> sqlite3.Connection:
     """Abre (criando se necessário) o banco da fila."""
     con = sqlite3.connect(caminho)
     con.executescript(_SCHEMA)
+    # Migração idempotente para bancos criados antes da coluna `traducao`
+    # (CREATE TABLE IF NOT EXISTS não adiciona colunas em tabelas existentes).
+    colunas = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+    if "traducao" not in colunas:
+        con.execute("ALTER TABLE jobs ADD COLUMN traducao TEXT")
+        con.commit()
     return con
 
 

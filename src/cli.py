@@ -15,7 +15,8 @@ import shutil
 import subprocess
 import sys
 
-from src.fila import ingestar
+from src.fila import conectar, ingestar
+from src.traduzao import traduzir_fila
 
 # Modelo e flags acordados para o llama-server (ticket 02).
 _MODELO = "Qwen4-35B-A3B-UD-IQ3_XXS"
@@ -29,6 +30,24 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
         print(f"Erro no ingest: {exc}", file=sys.stderr)
         return 1
     print(f"Fila atualizada: {total} jobs.")
+    return 0
+
+
+_ENDPOINT_PADRAO = "http://localhost:8080"  # mesma porta do subcomando serve
+
+
+def _cmd_translate(args: argparse.Namespace) -> int:
+    con = conectar(args.db)
+    try:
+        resumo = traduzir_fila(
+            con, args.endpoint or _ENDPOINT_PADRAO, dedup=args.dedup
+        )
+    finally:
+        con.close()
+    print(
+        f"Tradução concluída: {resumo['traduzidos']} traduzida(s), "
+        f"{resumo['falhas']} falha(s)."
+    )
     return 0
 
 
@@ -127,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_ingest(args)
     if args.command == "serve":
         return _cmd_serve(args)
+    if args.command == "translate":
+        return _cmd_translate(args)
     print(f"Comando '{args.command}' ainda não implementado.", file=sys.stderr)
     return 2
 
