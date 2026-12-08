@@ -64,7 +64,7 @@ def review_queue(
     while True:
         batch = con.execute(
             "SELECT id, key, value, traducao FROM jobs "
-            "WHERE state = 'traduzida' AND traducao IS NOT NULL "
+            "WHERE state = 'traduzida' "
             "ORDER BY id LIMIT ?",
             (batch_size,),
         ).fetchall()
@@ -129,7 +129,11 @@ def _review_string(
     for attempt in range(1, max_attempts + 1):
         reviewed = chat_completions(
             endpoint, _SYSTEM_PROMPT, user_prompt,
-            max_attempts=max_attempts, base_delay=base_delay,
+            # One LLM call per validation round: this outer loop already
+            # retries validation failures with backoff. Letting the inner
+            # call retry too would multiply attempts (3×3 = 9 LLM calls
+            # worst case per string — ticket 06).
+            max_attempts=1, base_delay=base_delay,
         )
         problems = validate(original, reviewed)
         if not problems:

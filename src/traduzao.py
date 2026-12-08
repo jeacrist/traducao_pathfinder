@@ -34,6 +34,15 @@ _SYSTEM_PROMPT = (
     "diferente do texto original."
 )
 
+# Dedup lookup: identical texts reuse an existing translation without a new
+# LLM call. The `jobs_value` index (see src/fila.py) turns this into an
+# indexed lookup instead of a full table scan per string.
+_DEDUP_QUERY = (
+    "SELECT traducao FROM jobs "
+    "WHERE value = ? AND state IN ('traduzida', 'revisada') "
+    "AND traducao IS NOT NULL LIMIT 1"
+)
+
 
 def translate_queue(
     con: sqlite3.Connection,
@@ -104,12 +113,7 @@ def _translate_string(
     LLM call (0 calls).
     """
     if dedup:
-        existing = con.execute(
-            "SELECT traducao FROM jobs "
-            "WHERE value = ? AND state IN ('traduzida', 'revisada') "
-            "AND traducao IS NOT NULL LIMIT 1",
-            (value,),
-        ).fetchone()
+        existing = con.execute(_DEDUP_QUERY, (value,)).fetchone()
         if existing is not None:
             return existing[0], 0
     translation = chat_completions(

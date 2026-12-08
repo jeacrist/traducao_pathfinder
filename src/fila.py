@@ -22,10 +22,35 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 """
 
+# Indexes for the hot paths (ticket 06), created idempotently so old
+# databases gain them too:
+# - jobs_value: the dedup lookup (`WHERE value = ?`, run once per string)
+#   would otherwise be a full table scan per string — with ~35k jobs that
+#   dominates the translate phase.
+# - Partial state indexes: the batch queries filter a single state
+#   ('pendente' for translation, 'traduzida' for review); partial indexes
+#   stay small as the queue drains.
+_INDEXES = """\
+CREATE INDEX IF NOT EXISTS jobs_value ON jobs (value);
+CREATE INDEX IF NOT EXISTS jobs_pendente ON jobs (state) WHERE state = 'pendente';
+CREATE INDEX IF NOT EXISTS jobs_traduzida ON jobs (state) WHERE state = 'traduzida';
+"""
+
 
 def connect(path: str | Path) -> sqlite3.Connection:
-    """Open the queue database (creating it if needed)."""
+    """Open the queue database (creating it if needed).
+
+    Applies the performance pragmas (ticket 06): the pipeline commits after
+    every string (per-string checkpoint), and the default fsync-per-commit
+    makes translating tens of thousands of jobs painfully slow. WAL +
+    synchronous=NORMAL keeps the crash safety of the checkpoint while
+    cutting the fsync cost — measured in the ticket's benchmark.
+    """
     con = sqlite3.connect(path)
+    # Pragmas go first: journal_mode cannot change inside a transaction,
+    # and executescript commits any open transaction before running.
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
     con.executescript(_SCHEMA)
     # Idempotent migration for databases created before the `traducao`
     # column (CREATE TABLE IF NOT EXISTS does not add columns to existing
@@ -34,6 +59,8 @@ def connect(path: str | Path) -> sqlite3.Connection:
     if "traducao" not in columns:
         con.execute("ALTER TABLE jobs ADD COLUMN traducao TEXT")
         con.commit()
+    con.executescript(_INDEXES)
+    con.commit()
     return con
 
 
