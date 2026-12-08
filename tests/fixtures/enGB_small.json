@@ -1,0 +1,17 @@
+{
+  "$id": "1",
+  "strings": [
+    {
+      "Key": "ee15f0be-712b-40ba-8d1b-6575ece633e6",
+      "Value": "Damage bonus"
+    },
+    {
+      "Key": "11111111-2222-3333-4444-555555555555",
+      "Value": "Attack"
+    },
+    {
+      "Key": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "Value": "Damage bonus"
+    }
+  ]
+}

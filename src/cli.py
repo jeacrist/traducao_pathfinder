@@ -13,6 +13,18 @@ Subcomandos:
 import argparse
 import sys
 
+from src.fila import ingestar
+
+
+def _cmd_ingest(args: argparse.Namespace) -> int:
+    try:
+        total = ingestar(args.db, args.input)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Erro no ingest: {exc}", file=sys.stderr)
+        return 1
+    print(f"Fila atualizada: {total} jobs.")
+    return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -54,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "ingest":
+        return _cmd_ingest(args)
     print(f"Comando '{args.command}' ainda não implementado.", file=sys.stderr)
     return 2
 
