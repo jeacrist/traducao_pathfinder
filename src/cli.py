@@ -11,9 +11,12 @@ Subcommands:
 """
 
 import argparse
+import json
 import shutil
+import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 
 from src.queue import connect, ingest
 from src.review import review_queue
@@ -64,6 +67,97 @@ def _cmd_review(args: argparse.Namespace) -> int:
     )
     for key, value in summary["unrecoverable"]:
         print(f"  Falhou [{key}]: {value}")
+    return 0
+
+
+def _state_counts(con: sqlite3.Connection) -> dict[str, int]:
+    """Counts jobs per state (pendente/traduzida/revisada/falhou)."""
+    counts = {state: 0 for state in ("pendente", "traduzida", "revisada", "falhou")}
+    for state, total in con.execute("SELECT state, COUNT(*) FROM jobs GROUP BY state"):
+        counts[state] = total
+    return counts
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    """Prints the number of jobs in each state."""
+    con = connect(args.db)
+    try:
+        counts = _state_counts(con)
+    finally:
+        con.close()
+    print(f"pendente: {counts['pendente']}")
+    print(f"traduzida: {counts['traduzida']}")
+    print(f"revisada: {counts['revisada']}")
+    print(f"falhou: {counts['falhou']}")
+    print(f"total: {sum(counts.values())}")
+    return 0
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    """Generates the final ptGB.json in the same format as the original file.
+
+    Only `revisada` strings are exported, in the original key order
+    (insertion order). Everything else is reported on stdout: the failed
+    strings (state `falhou`) with their key and value, so the user knows
+    what is missing from the file.
+    """
+    con = connect(args.db)
+    try:
+        reviewed = con.execute(
+            "SELECT key, traducao FROM jobs WHERE state = 'revisada' ORDER BY id"
+        ).fetchall()
+        failed = con.execute(
+            "SELECT key, value FROM jobs WHERE state = 'falhou' ORDER BY id"
+        ).fetchall()
+        others = con.execute(
+            "SELECT key, value, state FROM jobs "
+            "WHERE state NOT IN ('revisada', 'falhou') ORDER BY id"
+        ).fetchall()
+    finally:
+        con.close()
+
+    payload = {
+        "$id": 1,
+        "strings": [{"Key": key, "Value": text} for key, text in reviewed],
+    }
+    try:
+        Path(args.output).write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except OSError as exc:
+        print(f"Erro ao gravar o arquivo de saída: {exc}", file=sys.stderr)
+        return 1
+    print(f"Export concluído: {len(reviewed)} string(s) revisada(s) em {args.output}.")
+    for key, value in failed:
+        print(f"  Falhou [{key}]: {value}")
+    for key, value, state in others:
+        print(f"  {state} [{key}]: {value}")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    """Orchestrates the full flow: translate → review → confirm, batch by batch.
+
+    Composes translate_queue and review_queue, which already checkpoint
+    per string, so interrupting `run` and running it again resumes from
+    where it stopped. The loop repeats until both phases have nothing
+    left to do (the queue emptied or every remaining job failed).
+    """
+    endpoint = args.endpoint or _DEFAULT_ENDPOINT
+    con = connect(args.db)
+    try:
+        while True:
+            translation = translate_queue(con, endpoint, dedup=args.dedup)
+            review = review_queue(con, endpoint)
+            if not (translation["translated"] or review["passed"] + review["corrected"]):
+                break
+        counts = _state_counts(con)
+    finally:
+        con.close()
+    print(
+        f"Pipeline concluído: {counts['revisada']} revisada(s), "
+        f"{counts['falhou']} falha(s)."
+    )
     return 0
 
 
@@ -166,6 +260,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_translate(args)
     if args.command == "review":
         return _cmd_review(args)
+    if args.command == "status":
+        return _cmd_status(args)
+    if args.command == "export":
+        return _cmd_export(args)
+    if args.command == "run":
+        return _cmd_run(args)
     print(f"Comando '{args.command}' ainda não implementado.", file=sys.stderr)
     return 2
 
