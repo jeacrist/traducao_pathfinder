@@ -22,29 +22,29 @@ passa ou corrige automaticamente, com **validação regex** da estrutura
 
 ```bash
 # 1. Carrega o arquivo de entrada na fila (idempotente por Key)
-.venv/bin/python -m src.cli ingest --input enGB.json --db pipeline.sqlite3
+.venv/bin/python main.py ingest --input enGB.json --db pipeline.sqlite3
 
 # 2. Sobe o llama-server local com o modelo e as flags acordadas
-.venv/bin/python -m src.cli serve --port 8080
+.venv/bin/python main.py serve --port 8080
 #    (ou use um servidor já rodando passando --endpoint em translate/review)
 
 # 3. Traduz a fila (batch de 50, checkpoint por string)
-.venv/bin/python -m src.cli translate --db pipeline.sqlite3
+.venv/bin/python main.py translate --db pipeline.sqlite3
 #    --endpoint http://localhost:8080  (padrão)
 #    --dedup  traduz textos idênticos uma única vez e reaproveita
 
 # 4. Revisa as traduções (o revisor passa ou corrige; validação regex
 #    rejeita o que quebra a estrutura; esgotados os retries, o job vira
 #    `falhou` com o motivo, sem bloquear o lote)
-.venv/bin/python -m src.cli review --db pipeline.sqlite3
+.venv/bin/python main.py review --db pipeline.sqlite3
 
 # 5. Acompanhe o andamento e exporte o arquivo final
-.venv/bin/python -m src.cli status --db pipeline.sqlite3
-.venv/bin/python -m src.cli export --db pipeline.sqlite3 --output ptGB.json
+.venv/bin/python main.py status --db pipeline.sqlite3
+.venv/bin/python main.py export --db pipeline.sqlite3 --output ptGB.json
 
 # Ou simplesmente deixe o orquestrador fazer tudo (traduz → revisa →
 # confirma em batches de 50 até esvaziar a fila):
-.venv/bin/python -m src.cli run --db pipeline.sqlite3
+.venv/bin/python main.py run --db pipeline.sqlite3
 ```
 
 O `export` gera o `ptGB.json` no formato do original
@@ -75,6 +75,8 @@ externa nem de um LLM real).
 - `src/translation.py` — tradução da fila em batches.
 - `src/review.py` — revisão das traduções.
 - `src/validation.py` — validador regex da estrutura das traduções.
+- `main.py` — ponto de entrada (`python main.py <comando>`); delega para a
+  CLI.
 - `src/cli.py` — CLI (`ingest`, `serve`, `translate`, `review`, `run`,
   `status`, `export`).
 
