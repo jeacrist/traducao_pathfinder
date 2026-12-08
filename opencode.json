@@ -7,6 +7,11 @@
       "description": "Orchestrator of the translation pipeline. Owns .scratch/<feature>/ (spec, tickets) and docs/QUEUE.md. Never edits product files. Delegates ONE queue item at a time to `operator`, then sends the result to `reviewer` for an independent audit. Only accepts a delivery when the item's gate command is green.",
       "permissions": [
         {
+          "action": "skill",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
           "action": "edit",
           "resource": "*",
           "effect": "deny"
@@ -30,6 +35,36 @@
           "action": "subagent",
           "resource": "reviewer",
           "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "chief-of-staff",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "setup-matt-pocock-skills",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "domain-modeling",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "codebase-design",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "retro",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "writing-for-agents",
+          "effect": "allow"
         }
       ]
     },
@@ -40,6 +75,11 @@
       "steps": 50,
       "permissions": [
         {
+          "action": "skill",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
           "action": "edit",
           "resource": "*",
           "effect": "allow"
@@ -58,6 +98,31 @@
           "action": "webfetch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "to-spec",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "to-tickets",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "implement-spec",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "tdd",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "diagnosing-bugs",
+          "effect": "allow"
         }
       ]
     },
@@ -68,6 +133,11 @@
       "steps": 25,
       "permissions": [
         {
+          "action": "skill",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
           "action": "edit",
           "resource": "*",
           "effect": "deny"
@@ -86,6 +156,16 @@
           "action": "webfetch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "code-review",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "retro",
+          "effect": "allow"
         }
       ]
     }
