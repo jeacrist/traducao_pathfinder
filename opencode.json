@@ -1,0 +1,93 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "local/qwen4-35b-a3b",
+  "small_model": "local/qwen4-35b-a3b",
+  "agents": {
+    "build": {
+      "description": "Orchestrator of the translation pipeline. Owns .scratch/<feature>/ (spec, tickets) and docs/QUEUE.md. Never edits product files. Delegates ONE queue item at a time to `operator`, then sends the result to `reviewer` for an independent audit. Only accepts a delivery when the item's gate command is green.",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "operator",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        }
+      ]
+    },
+    "operator": {
+      "description": "Mechanical executor on the local model. Give it ONE queue item from docs/QUEUE.md plus the gate command. Works item-by-item: implement (TDD when the item asks for tests), run the gate, report.",
+      "mode": "subagent",
+      "model": "local/qwen4-35b-a3b",
+      "steps": 50,
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "reviewer": {
+      "description": "Read-only independent reviewer. Runs the gate command itself, inspects the diff against the queue item and the AGENTS.md rules, and returns PASS or FAIL with a one-line reason. Never edits anything.",
+      "mode": "subagent",
+      "model": "local/qwen4-35b-a3b",
+      "steps": 25,
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}
