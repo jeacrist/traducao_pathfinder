@@ -11,9 +11,15 @@ Subcomandos:
 """
 
 import argparse
+import shutil
+import subprocess
 import sys
 
 from src.fila import ingestar
+
+# Modelo e flags acordados para o llama-server (ticket 02).
+_MODELO = "Qwen4-35B-A3B-UD-IQ3_XXS"
+_ALIAS = "qwen4-35b-a3b"
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
@@ -24,6 +30,57 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
         return 1
     print(f"Fila atualizada: {total} jobs.")
     return 0
+
+
+def construir_argv_serve(porta: int) -> list[str]:
+    """Monta o argv do llama-server com o modelo e as flags acordadas.
+
+    Função pura: apenas devolve a lista de argumentos, sem executar nada.
+    """
+    return [
+        "llama-server",
+        "-m", _MODELO,
+        "--alias", _ALIAS,
+        "--spec-type", "draft-mtp",
+        "--spec-draft-n-max", "2",
+        "-ngl", "99",
+        "-fa", "on",
+        "--jinja",
+        "-np", "1",
+        "-c", "16384",
+        "-ctk", "q8_0",
+        "-ctv", "q8_0",
+        "--load-mode", "mmap",
+        "--lazy-mode", "on",
+        "--temp", "1.0",
+        "--top-p", "0.95",
+        "--top-k", "20",
+        "--min-p", "0.0",
+        "--host", "0.0.0.0",
+        "--port", str(porta),
+    ]
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    if shutil.which("llama-server") is None:
+        print(
+            "llama-server não encontrado no PATH. Instale o llama.cpp ou aponte "
+            "os comandos de tradução para um servidor já rodando com --endpoint.",
+            file=sys.stderr,
+        )
+        return 1
+    argv = construir_argv_serve(args.port)
+    try:
+        resultado = subprocess.run(argv)
+    except OSError as exc:
+        print(f"Erro ao executar o llama-server: {exc}", file=sys.stderr)
+        return 1
+    if resultado.returncode != 0:
+        print(
+            f"llama-server terminou com código {resultado.returncode}.",
+            file=sys.stderr,
+        )
+    return resultado.returncode
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "ingest":
         return _cmd_ingest(args)
+    if args.command == "serve":
+        return _cmd_serve(args)
     print(f"Comando '{args.command}' ainda não implementado.", file=sys.stderr)
     return 2
 
