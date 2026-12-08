@@ -21,6 +21,7 @@ class _StubLLM:
         self.requisicoes = []  # [(path, corpo_dict), ...]
         self.falhas_transitorias = 0  # próximas N requisições respondem 500
         self.conteudo = "Tradução stub"
+        self.resposta_malformada = False  # se True, responde 200 sem "choices"
 
 
 class _StubHandler(http.server.BaseHTTPRequestHandler):
@@ -40,9 +41,14 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
             self._responder(500, payload)
             return
 
-        resposta = {
-            "choices": [{"message": {"role": "assistant", "content": stub.conteudo}}]
-        }
+        if stub.resposta_malformada:
+            resposta = {"error": "shape inesperada"}
+        else:
+            resposta = {
+                "choices": [
+                    {"message": {"role": "assistant", "content": stub.conteudo}}
+                ]
+            }
         self._responder(200, json.dumps(resposta).encode())
 
     def _responder(self, status, payload):
@@ -118,6 +124,19 @@ def test_esgota_tentativas_e_expoe_erro(stub_llm):
 
     # Esgotou exatamente as tentativas configuradas.
     assert len(stub.requisicoes) == 3
+
+
+def test_resposta_200_malformada_gera_erro_claro(stub_llm):
+    stub, endpoint = stub_llm
+    stub.resposta_malformada = True
+
+    with pytest.raises(LLMError) as info:
+        chat_completions(endpoint, "sys", "user", base_delay=0, max_attempts=1)
+
+    # A mensagem deve explicar o formato inesperado, não um KeyError cru.
+    assert "resposta inesperada" in str(info.value)
+    # Resposta 200 não é transitória: não deve repetir.
+    assert len(stub.requisicoes) == 1
 
 
 def test_endpoint_informado_e_respeitado(stub_llm):

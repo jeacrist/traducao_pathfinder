@@ -51,6 +51,14 @@ def _eh_transitorio(exc: BaseException) -> bool:
     return False
 
 
+def _extrair_conteudo(corpo) -> str:
+    """Extrai o conteúdo da resposta, com mensagem clara se o formato vier errado."""
+    try:
+        return corpo["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ValueError(f"resposta inesperada do servidor: {corpo!r}") from exc
+
+
 def _post_openai(url: str, payload: dict, timeout: float) -> str:
     """Faz o POST OpenAI-compatível e retorna o conteúdo da resposta."""
     dados = json.dumps(payload).encode("utf-8")
@@ -62,7 +70,7 @@ def _post_openai(url: str, payload: dict, timeout: float) -> str:
     )
     with urllib.request.urlopen(requisicao, timeout=timeout) as resposta:
         corpo = json.loads(resposta.read().decode("utf-8"))
-    return corpo["choices"][0]["message"]["content"]
+    return _extrair_conteudo(corpo)
 
 
 def chat_completions(
