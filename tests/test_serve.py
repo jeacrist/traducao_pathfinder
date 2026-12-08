@@ -45,18 +45,18 @@ def test_serve_argv_respects_the_given_port():
 
 
 def test_serve_fails_with_a_clear_message_without_the_binary(monkeypatch, capsys):
-    monkeypatch.setattr(shutil, "which", lambda nome: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
 
     code = main(["serve"])
 
     assert code != 0
-    erro = capsys.readouterr().err
-    assert "llama-server" in erro
-    assert "Traceback" not in erro
+    err = capsys.readouterr().err
+    assert "llama-server" in err
+    assert "Traceback" not in err
 
 
 def test_serve_runs_the_llama_server_with_the_assembled_argv(monkeypatch):
-    monkeypatch.setattr(shutil, "which", lambda nome: "/usr/bin/llama-server")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/llama-server")
     captured = {}
 
     def fake_run(argv, **kwargs):
