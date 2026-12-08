@@ -76,3 +76,14 @@ def test_ingest_arquivo_inexistente_falha_sem_criar_banco(tmp_path, capsys):
     assert main(["ingest", "--input", str(tmp_path / "nao-existe.json"), "--db", str(db)]) == 1
     assert not db.exists()
     assert "nao-existe.json" in capsys.readouterr().err
+
+
+def test_ingest_item_malformado_falha_sem_criar_banco(tmp_path):
+    db = tmp_path / "fila.sqlite3"
+    entrada = tmp_path / "malformado.json"
+    entrada.write_text(
+        json.dumps({"strings": [{"Value": "texto sem Key"}]}), encoding="utf-8"
+    )
+
+    assert main(["ingest", "--input", str(entrada), "--db", str(db)]) == 1
+    assert not db.exists()

@@ -42,11 +42,14 @@ def ingestar(caminho_db: str | Path, caminho_entrada: str | Path) -> int:
     Idempotente por `Key`: rodar duas vezes não duplica jobs.
     """
     strings = carregar_strings(caminho_entrada)
+    # Extrai os pares ANTES de abrir o banco: entrada malformada não deve
+    # deixar banco órfão para trás (revisão do ticket 01).
+    pares = [(s["Key"], s["Value"]) for s in strings]
     con = conectar(caminho_db)
     try:
         con.executemany(
             "INSERT OR IGNORE INTO jobs (key, value) VALUES (?, ?)",
-            [(s["Key"], s["Value"]) for s in strings],
+            pares,
         )
         con.commit()
         total = con.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
