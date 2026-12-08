@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from src.cli import main
-from src.fila import connect
+from src.queue import connect
 
 FIXTURE = Path(__file__).parent / "fixtures" / "enGB_small.json"
 

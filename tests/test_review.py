@@ -1,6 +1,6 @@
 """E2E tests for the `review` subcommand of the CLI (seam: end-to-end CLI).
 
-They use the same OpenAI-compatible stub pattern as tests/test_traducao.py.
+They use the same OpenAI-compatible stub pattern as tests/test_translation.py.
 The reviewer receives the original + the translation; the tests control the
 reviewer's answer by swapping the stubs between the translation and review
 phases.

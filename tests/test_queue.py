@@ -8,8 +8,8 @@ make the per-string checkpoint cheap.
 
 import sqlite3
 
-from src.fila import connect
-from src.traduzao import _DEDUP_QUERY
+from src.queue import connect
+from src.translation import _DEDUP_QUERY
 
 
 def _plan(con, sql, params=()):

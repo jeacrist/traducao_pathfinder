@@ -61,12 +61,12 @@ Gate de qualidade (todos os testes, na raiz do repositório):
 Os testes usam stubs OpenAI-compatíveis locais (nenhum teste depende de rede
 externa nem de um LLM real).
 
-- `src/fila.py` — fila SQLite (esquema, ingest, migrações).
+- `src/queue.py` — fila SQLite (esquema, ingest, migrações).
 - `src/llm.py` — cliente do endpoint `/v1/chat/completions` (urllib, retries).
-- `src/traduzao.py` — tradução da fila em batches.
-- `src/revisao.py` — revisão das traduções.
-- `src/validacao.py` — validador regex da estrutura das traduções.
+- `src/translation.py` — tradução da fila em batches.
+- `src/review.py` — revisão das traduções.
+- `src/validation.py` — validador regex da estrutura das traduções.
 - `src/cli.py` — CLI (`ingest`, `serve`, `translate`, `review`, ...).
 
 Histórico do antigo pipeline (ChatGPT/GPT-3.5) removido no ticket 06; os
-prompts adaptados ficam embutidos em `src/traduzao.py` e `src/revisao.py`.
+prompts adaptados ficam embutidos em `src/translation.py` e `src/review.py`.

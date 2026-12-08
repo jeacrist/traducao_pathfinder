@@ -16,7 +16,7 @@ import sqlite3
 import time
 
 from src.llm import LLMError, chat_completions
-from src.validacao import validate
+from src.validation import validate
 
 # Batch size agreed in the ticket/spec (same as in translation).
 BATCH_SIZE = 50

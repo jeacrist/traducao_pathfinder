@@ -15,9 +15,9 @@ import shutil
 import subprocess
 import sys
 
-from src.fila import connect, ingest
-from src.revisao import review_queue
-from src.traduzao import translate_queue
+from src.queue import connect, ingest
+from src.review import review_queue
+from src.translation import translate_queue
 
 # Model and flags agreed for the llama-server (ticket 02).
 _MODEL = "Qwen4-35B-A3B-UD-IQ3_XXS"

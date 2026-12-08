@@ -5,7 +5,7 @@ original: special fields (`{}`, `{{mf|...}}`, `{{q|...}}`), HTML tags and
 literal line breaks (`\\n`). It is a pure function: no database, no network.
 """
 
-from src.validacao import validate
+from src.validation import validate
 
 
 def test_correct_translation_with_preserved_field_passes():

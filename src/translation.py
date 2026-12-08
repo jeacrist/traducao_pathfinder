@@ -35,7 +35,7 @@ _SYSTEM_PROMPT = (
 )
 
 # Dedup lookup: identical texts reuse an existing translation without a new
-# LLM call. The `jobs_value` index (see src/fila.py) turns this into an
+# LLM call. The `jobs_value` index (see src/queue.py) turns this into an
 # indexed lookup instead of a full table scan per string. No `traducao IS NOT
 # NULL` filter: both states always carry a translation (translate_queue fills
 # it when marking `traduzida`), same justification as the review query.
