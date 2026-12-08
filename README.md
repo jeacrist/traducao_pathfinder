@@ -37,12 +37,21 @@ passa ou corrige automaticamente, com **validação regex** da estrutura
 #    rejeita o que quebra a estrutura; esgotados os retries, o job vira
 #    `falhou` com o motivo, sem bloquear o lote)
 .venv/bin/python -m src.cli review --db pipeline.sqlite3
+
+# 5. Acompanhe o andamento e exporte o arquivo final
+.venv/bin/python -m src.cli status --db pipeline.sqlite3
+.venv/bin/python -m src.cli export --db pipeline.sqlite3 --output ptGB.json
+
+# Ou simplesmente deixe o orquestrador fazer tudo (traduz → revisa →
+# confirma em batches de 50 até esvaziar a fila):
+.venv/bin/python -m src.cli run --db pipeline.sqlite3
 ```
 
-Em seguida, `status` (contagem por estado) e `export` (gera o `ptGB.json`
-final no formato de entrada) estão planejados para o próximo ticket da fila
-(`.scratch/traducao-local-qwen4/issues/05-orquestrador-export.md`); até lá,
-retornam `Comando '<x>' ainda não implementado.` com código de saída 2.
+O `export` gera o `ptGB.json` no formato do original
+(`{"$id": "1", "strings": [{"Key": ..., "Value": ...}]}`, na ordem das
+chaves de `enGB.json`) com todas as strings revisadas, e lista no relatório
+as strings que falharam (estado `falhou`) e as demais que ainda não foram
+revisadas.
 
 Qualquer etapa pode ser interrompida e retomada: cada job é commitado
 individualmente, e rodar `translate`/`review` de novo continua exatamente de
@@ -66,7 +75,8 @@ externa nem de um LLM real).
 - `src/translation.py` — tradução da fila em batches.
 - `src/review.py` — revisão das traduções.
 - `src/validation.py` — validador regex da estrutura das traduções.
-- `src/cli.py` — CLI (`ingest`, `serve`, `translate`, `review`, ...).
+- `src/cli.py` — CLI (`ingest`, `serve`, `translate`, `review`, `run`,
+  `status`, `export`).
 
 Histórico do antigo pipeline (ChatGPT/GPT-3.5) removido no ticket 06; os
 prompts adaptados ficam embutidos em `src/translation.py` e `src/review.py`.

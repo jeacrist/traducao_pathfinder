@@ -245,7 +245,7 @@ def test_export_generates_ptgb_from_the_reviewed_strings(tmp_path, stub_llm):
     data = json.loads(output_path.read_text(encoding="utf-8"))
     # Same format as the original: $id + strings with Key/Value, in the
     # original file's key order.
-    assert data["$id"] == 1
+    assert data["$id"] == "1"
     assert data["strings"] == [
         {"Key": _KEYS[0], "Value": "Bônus de dano"},
         {"Key": _KEYS[1], "Value": "Ataque"},

@@ -117,7 +117,8 @@ def _cmd_export(args: argparse.Namespace) -> int:
         con.close()
 
     payload = {
-        "$id": 1,
+        # String, matching the real enGB.json format ("$id": "1").
+        "$id": "1",
         "strings": [{"Key": key, "Value": text} for key, text in reviewed],
     }
     try:
