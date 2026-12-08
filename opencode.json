@@ -65,6 +65,16 @@
           "action": "skill",
           "resource": "writing-for-agents",
           "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "to-spec",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "to-tickets",
+          "effect": "allow"
         }
       ]
     },
