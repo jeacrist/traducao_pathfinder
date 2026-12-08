@@ -12,11 +12,14 @@ batch.
 Per-string checkpoint, like in translation: each job is committed individually.
 """
 
+import logging
 import sqlite3
 import time
 
 from src.llm import LLMError, chat_completions
 from src.validation import validate
+
+logger = logging.getLogger(__name__)
 
 # Batch size agreed in the ticket/spec (same as in translation).
 BATCH_SIZE = 50
@@ -70,6 +73,7 @@ def review_queue(
         ).fetchall()
         if not batch:
             break
+        logger.info("Revisão: lote com %d string(s) traduzida(s).", len(batch))
         for job_id, key, value, translation in batch:
             try:
                 reviewed = _review_string(
@@ -86,11 +90,14 @@ def review_queue(
                 con.commit()
                 failures += 1
                 unrecoverable.append((key, value))
+                logger.error("Falha ao revisar [%s]: %s", key, exc)
                 continue
             if reviewed == translation:
                 passed += 1
+                logger.debug("Revisada [%s]: passou sem alteração.", key)
             else:
                 corrected += 1
+                logger.debug("Revisada [%s]: corrigida pelo revisor.", key)
             con.execute(
                 "UPDATE jobs SET state = 'revisada', traducao = ?, error = NULL, "
                 "attempts = attempts + 1, updated_at = datetime('now') "
@@ -98,6 +105,10 @@ def review_queue(
                 (reviewed, job_id),
             )
             con.commit()
+    logger.debug(
+        "Revisão encerrada: %d passou, %d corrigida, %d falha(s).",
+        passed, corrected, failures,
+    )
     return {
         "passed": passed,
         "corrected": corrected,
@@ -139,6 +150,10 @@ def _review_string(
         if not problems:
             return reviewed
         last_problem = "; ".join(problems)
+        logger.warning(
+            "Validação rejeitada (tentativa %d/%d): %s",
+            attempt, max_attempts, last_problem,
+        )
         if attempt < max_attempts:
             time.sleep(base_delay * 2 ** (attempt - 1))
     raise ValidationRejection(

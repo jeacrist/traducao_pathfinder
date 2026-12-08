@@ -10,9 +10,12 @@ Calls are repeated with exponential backoff while the error is transient
 """
 
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
+
+logger = logging.getLogger(__name__)
 
 # Sampling agreed for the local model (Qwen4-35B-A3B-UD-IQ3_XXS).
 _TEMPERATURE = 1.0
@@ -99,13 +102,23 @@ def chat_completions(
     for attempt in range(1, max_attempts + 1):
         attempts = attempt
         try:
-            return _post_openai(url, payload, timeout)
+            response = _post_openai(url, payload, timeout)
         except Exception as exc:
             last_failure = exc
             if attempt < max_attempts and _is_transient(exc):
-                time.sleep(base_delay * (2 ** (attempt - 1)))
+                delay = base_delay * (2 ** (attempt - 1))
+                logger.warning(
+                    "LLM: erro transitório (tentativa %d/%d), repetindo em %.1fs: %s",
+                    attempt, max_attempts, delay, exc,
+                )
+                time.sleep(delay)
                 continue
             break
+        else:
+            logger.debug(
+                "LLM: resposta recebida (%d caractere(s)).", len(response)
+            )
+            return response
 
     raise LLMError(
         f"Falha ao chamar o LLM após {attempts} tentativa(s): {last_failure}"

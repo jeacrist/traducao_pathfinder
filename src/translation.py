@@ -8,9 +8,12 @@ Strings that fail after retries become `falhou` with the error recorded,
 without blocking the batch.
 """
 
+import logging
 import sqlite3
 
 from src.llm import LLMError, chat_completions
+
+logger = logging.getLogger(__name__)
 
 # Batch size agreed in the ticket/spec.
 BATCH_SIZE = 50
@@ -66,13 +69,14 @@ def translate_queue(
     failures = 0
     while True:
         batch = con.execute(
-            "SELECT id, value FROM jobs WHERE state = 'pendente' "
+            "SELECT id, key, value FROM jobs WHERE state = 'pendente' "
             "ORDER BY id LIMIT ?",
             (batch_size,),
         ).fetchall()
         if not batch:
             break
-        for job_id, value in batch:
+        logger.info("Tradução: lote com %d string(s) pendente(s).", len(batch))
+        for job_id, key, value in batch:
             try:
                 translation, calls = _translate_string(
                     con, endpoint, value,
@@ -87,6 +91,7 @@ def translate_queue(
                 )
                 con.commit()
                 failures += 1
+                logger.error("Falha ao traduzir [%s]: %s", key, exc)
                 continue
             con.execute(
                 "UPDATE jobs SET state = 'traduzida', traducao = ?, error = NULL, "
@@ -96,6 +101,13 @@ def translate_queue(
             )
             con.commit()
             translated += 1
+            if calls > 0:
+                logger.debug("Traduzida [%s] em %d chamada(s).", key, calls)
+            else:
+                logger.debug("Dedup [%s]: tradução reaproveitada.", key)
+    logger.debug(
+        "Tradução encerrada: %d traduzida(s), %d falha(s).", translated, failures
+    )
     return {"translated": translated, "failures": failures}
 
 

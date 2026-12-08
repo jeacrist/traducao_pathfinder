@@ -12,6 +12,7 @@ Subcommands:
 
 import argparse
 import json
+import logging
 import shutil
 import sqlite3
 import subprocess
@@ -25,6 +26,19 @@ from src.translation import translate_queue
 # Model and flags agreed for the llama-server (ticket 02).
 _MODEL = "Qwen4-35B-A3B-UD-IQ3_XXS"
 _ALIAS = "qwen4-35b-a3b"
+
+logger = logging.getLogger(__name__)
+
+
+def configure_logging(verbose: bool = False) -> None:
+    """Single logging setup: logs go to stderr, never to stdout."""
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+        stream=sys.stderr,
+        force=True,
+    )
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
@@ -147,8 +161,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
     endpoint = args.endpoint or _DEFAULT_ENDPOINT
     con = connect(args.db)
     try:
+        cycle = 0
         while True:
+            cycle += 1
+            logger.info("Orquestrador: ciclo %d — traduzindo a fila.", cycle)
             translation = translate_queue(con, endpoint, dedup=args.dedup)
+            logger.info("Orquestrador: ciclo %d — revisando a fila.", cycle)
             review = review_queue(con, endpoint)
             if not (translation["translated"] or review["passed"] + review["corrected"]):
                 break
@@ -231,10 +249,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_translate.add_argument("--db", default="pipeline.sqlite3", help="Caminho do banco SQLite.")
     p_translate.add_argument("--endpoint", default=None, help="Endpoint OpenAI-compatível já rodando (ex.: http://localhost:8080).")
     p_translate.add_argument("--dedup", action="store_true", help="Traduzir textos idênticos uma única vez.")
+    p_translate.add_argument("--v", "-v", action="store_true", dest="v", help="Mostra logs detalhados (DEBUG) no stderr.")
 
     p_review = sub.add_parser("review", help="Revisa as traduções (passa ou corrige).")
     p_review.add_argument("--db", default="pipeline.sqlite3", help="Caminho do banco SQLite.")
     p_review.add_argument("--endpoint", default=None, help="Endpoint OpenAI-compatível já rodando (ex.: http://localhost:8080).")
+    p_review.add_argument("--v", "-v", action="store_true", dest="v", help="Mostra logs detalhados (DEBUG) no stderr.")
 
     p_status = sub.add_parser("status", help="Mostra contagens por estado da fila.")
     p_status.add_argument("--db", default="pipeline.sqlite3", help="Caminho do banco SQLite.")
@@ -247,12 +267,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--db", default="pipeline.sqlite3", help="Caminho do banco SQLite.")
     p_run.add_argument("--endpoint", default=None, help="Endpoint OpenAI-compatível já rodando (ex.: http://localhost:8080).")
     p_run.add_argument("--dedup", action="store_true", help="Traduzir textos idênticos uma única vez.")
+    p_run.add_argument("--v", "-v", action="store_true", dest="v", help="Mostra logs detalhados (DEBUG) no stderr.")
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    configure_logging(getattr(args, "v", False))
     if args.command == "ingest":
         return _cmd_ingest(args)
     if args.command == "serve":

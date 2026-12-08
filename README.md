@@ -59,6 +59,10 @@ onde parou. Strings que falham após os retries ficam em `falhou` com o erro
 gravado na coluna `error`, e o relatório final lista o que passou, o que foi
 corrigido e o que falhou.
 
+`translate`, `review` e `run` aceitam `--v` (ou `-v`) para mostrar logs
+detalhados (DEBUG) no stderr; o relatório de produto continua no stdout, sem
+logs misturados.
+
 ## Desenvolvimento
 
 Gate de qualidade (todos os testes, na raiz do repositório):
