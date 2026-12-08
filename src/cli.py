@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 from src.fila import conectar, ingestar
+from src.revisao import revisar_fila
 from src.traduzao import traduzir_fila
 
 # Modelo e flags acordados para o llama-server (ticket 02).
@@ -48,6 +49,21 @@ def _cmd_translate(args: argparse.Namespace) -> int:
         f"Tradução concluída: {resumo['traduzidos']} traduzida(s), "
         f"{resumo['falhas']} falha(s)."
     )
+    return 0
+
+
+def _cmd_review(args: argparse.Namespace) -> int:
+    con = conectar(args.db)
+    try:
+        resumo = revisar_fila(con, args.endpoint or _ENDPOINT_PADRAO)
+    finally:
+        con.close()
+    print(
+        f"Revisão concluída: {resumo['passou']} passou, "
+        f"{resumo['corrigida']} corrigida, {resumo['falhas']} falha(s)."
+    )
+    for chave, valor in resumo["irrecuperaveis"]:
+        print(f"  Falhou [{chave}]: {valor}")
     return 0
 
 
@@ -148,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_serve(args)
     if args.command == "translate":
         return _cmd_translate(args)
+    if args.command == "review":
+        return _cmd_review(args)
     print(f"Comando '{args.command}' ainda não implementado.", file=sys.stderr)
     return 2
 
