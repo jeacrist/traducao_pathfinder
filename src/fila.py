@@ -1,7 +1,7 @@
-"""Fila de jobs de tradução em SQLite.
+"""Translation job queue in SQLite.
 
-Cada string do arquivo de entrada vira um job com estado inicial `pendente`.
-Estados possíveis: pendente → traduzida → revisada, ou falhou após retries.
+Each string from the input file becomes a job with initial state `pendente`.
+Possible states: pendente → traduzida → revisada, or falhou after retries.
 """
 
 import json
@@ -23,40 +23,41 @@ CREATE TABLE IF NOT EXISTS jobs (
 """
 
 
-def conectar(caminho: str | Path) -> sqlite3.Connection:
-    """Abre (criando se necessário) o banco da fila."""
-    con = sqlite3.connect(caminho)
+def connect(path: str | Path) -> sqlite3.Connection:
+    """Open the queue database (creating it if needed)."""
+    con = sqlite3.connect(path)
     con.executescript(_SCHEMA)
-    # Migração idempotente para bancos criados antes da coluna `traducao`
-    # (CREATE TABLE IF NOT EXISTS não adiciona colunas em tabelas existentes).
-    colunas = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
-    if "traducao" not in colunas:
+    # Idempotent migration for databases created before the `traducao`
+    # column (CREATE TABLE IF NOT EXISTS does not add columns to existing
+    # tables).
+    columns = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+    if "traducao" not in columns:
         con.execute("ALTER TABLE jobs ADD COLUMN traducao TEXT")
         con.commit()
     return con
 
 
-def carregar_strings(caminho: str | Path) -> list[dict]:
-    """Lê o arquivo de entrada (formato enGB.json) e retorna a lista de strings."""
-    with open(caminho, encoding="utf-8") as f:
-        dados = json.load(f)
-    return dados["strings"] if isinstance(dados, dict) else dados
+def load_strings(path: str | Path) -> list[dict]:
+    """Read the input file (enGB.json format) and return the string list."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return data["strings"] if isinstance(data, dict) else data
 
 
-def ingestar(caminho_db: str | Path, caminho_entrada: str | Path) -> int:
-    """Insere o arquivo de entrada na fila. Retorna o total de jobs.
+def ingest(db_path: str | Path, input_path: str | Path) -> int:
+    """Insert the input file into the queue. Returns the total job count.
 
-    Idempotente por `Key`: rodar duas vezes não duplica jobs.
+    Idempotent by `Key`: running twice does not duplicate jobs.
     """
-    strings = carregar_strings(caminho_entrada)
-    # Extrai os pares ANTES de abrir o banco: entrada malformada não deve
-    # deixar banco órfão para trás (revisão do ticket 01).
-    pares = [(s["Key"], s["Value"]) for s in strings]
-    con = conectar(caminho_db)
+    strings = load_strings(input_path)
+    # Extract the pairs BEFORE opening the database: malformed input must
+    # not leave an orphan database behind (ticket 01 review).
+    pairs = [(s["Key"], s["Value"]) for s in strings]
+    con = connect(db_path)
     try:
         con.executemany(
             "INSERT OR IGNORE INTO jobs (key, value) VALUES (?, ?)",
-            pares,
+            pairs,
         )
         con.commit()
         total = con.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]

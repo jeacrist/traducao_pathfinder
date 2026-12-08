@@ -1,8 +1,8 @@
-"""Testes do cliente LLM (src/llm.py) contra um stub OpenAI-compatível.
+"""Tests for the LLM client (src/llm.py) against an OpenAI-compatible stub.
 
-O stub é um http.server local (127.0.0.1, porta efêmera) que fala o protocolo
-/v1/chat/completions. Os testes exercitam o transporte real (urllib) sem rede
-externa nem llama-server instalado.
+The stub is a local http.server (127.0.0.1, ephemeral port) speaking the
+/v1/chat/completions protocol. The tests exercise the real transport (urllib)
+with no external network and no llama-server installed.
 """
 
 import http.server
@@ -15,135 +15,135 @@ from src.llm import LLMError, chat_completions
 
 
 class _StubLLM:
-    """Estado compartilhado do stub OpenAI-compatível."""
+    """Shared state of the OpenAI-compatible stub."""
 
     def __init__(self):
-        self.requisicoes = []  # [(path, corpo_dict), ...]
-        self.falhas_transitorias = 0  # próximas N requisições respondem 500
-        self.conteudo = "Tradução stub"
-        self.resposta_malformada = False  # se True, responde 200 sem "choices"
+        self.requests = []  # [(path, body_dict), ...]
+        self.transient_failures = 0  # the next N requests answer 500
+        self.content = "Tradução stub"
+        self.malformed_response = False  # if True, answers 200 without "choices"
 
 
 class _StubHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         stub = self.server.stub
-        tamanho = int(self.headers.get("Content-Length", 0))
-        bruto = self.rfile.read(tamanho) if tamanho else b""
+        size = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(size) if size else b""
         try:
-            corpo = json.loads(bruto) if bruto else {}
+            body = json.loads(raw) if raw else {}
         except json.JSONDecodeError:
-            corpo = {}
-        stub.requisicoes.append((self.path, corpo))
+            body = {}
+        stub.requests.append((self.path, body))
 
-        if stub.falhas_transitorias > 0:
-            stub.falhas_transitorias -= 1
+        if stub.transient_failures > 0:
+            stub.transient_failures -= 1
             payload = json.dumps({"error": {"message": "falha transitoria"}}).encode()
-            self._responder(500, payload)
+            self._respond(500, payload)
             return
 
-        if stub.resposta_malformada:
-            resposta = {"error": "shape inesperada"}
+        if stub.malformed_response:
+            response = {"error": "shape inesperada"}
         else:
-            resposta = {
+            response = {
                 "choices": [
-                    {"message": {"role": "assistant", "content": stub.conteudo}}
+                    {"message": {"role": "assistant", "content": stub.content}}
                 ]
             }
-        self._responder(200, json.dumps(resposta).encode())
+        self._respond(200, json.dumps(response).encode())
 
-    def _responder(self, status, payload):
+    def _respond(self, status, payload):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, fmt, *args):  # silencia o log padrão no teste
+    def log_message(self, fmt, *args):  # silence the default log in tests
         pass
 
 
 @pytest.fixture
 def stub_llm():
     stub = _StubLLM()
-    servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)
-    servidor.stub = stub
-    thread = threading.Thread(target=servidor.serve_forever, daemon=True)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)
+    server.stub = stub
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    endpoint = f"http://127.0.0.1:{servidor.server_address[1]}"
+    endpoint = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         yield stub, endpoint
     finally:
-        servidor.shutdown()
-        servidor.server_close()
+        server.shutdown()
+        server.server_close()
         thread.join(timeout=5)
 
 
-def test_sucesso_retorna_conteudo(stub_llm):
+def test_success_returns_content(stub_llm):
     stub, endpoint = stub_llm
 
-    resultado = chat_completions(endpoint, "system", "user", base_delay=0)
+    result = chat_completions(endpoint, "system", "user", base_delay=0)
 
-    assert resultado == "Tradução stub"
-    assert len(stub.requisicoes) == 1
+    assert result == "Tradução stub"
+    assert len(stub.requests) == 1
 
 
-def test_envia_amostragem_acordada(stub_llm):
+def test_sends_the_agreed_sampling(stub_llm):
     stub, endpoint = stub_llm
 
     chat_completions(endpoint, "sys prompt", "user prompt", base_delay=0)
 
-    path, corpo = stub.requisicoes[0]
+    path, body = stub.requests[0]
     assert path == "/v1/chat/completions"
-    assert corpo["model"] == "qwen4-35b-a3b"
-    # Amostragem acordada para o modelo local.
-    assert corpo["temperature"] == 1.0
-    assert corpo["top_p"] == 0.95
-    assert corpo["top_k"] == 20
-    assert [m["role"] for m in corpo["messages"]] == ["system", "user"]
-    assert corpo["messages"][0]["content"] == "sys prompt"
-    assert corpo["messages"][1]["content"] == "user prompt"
+    assert body["model"] == "qwen4-35b-a3b"
+    # Sampling agreed for the local model.
+    assert body["temperature"] == 1.0
+    assert body["top_p"] == 0.95
+    assert body["top_k"] == 20
+    assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    assert body["messages"][0]["content"] == "sys prompt"
+    assert body["messages"][1]["content"] == "user prompt"
 
 
-def test_repete_ate_sucesso_apos_falhas_transitorias(stub_llm):
+def test_retries_until_success_after_transient_failures(stub_llm):
     stub, endpoint = stub_llm
-    stub.falhas_transitorias = 2  # as duas primeiras chamadas respondem 500
+    stub.transient_failures = 2  # the first two calls answer 500
 
-    resultado = chat_completions(endpoint, "sys", "user", base_delay=0, max_attempts=5)
+    result = chat_completions(endpoint, "sys", "user", base_delay=0, max_attempts=5)
 
-    assert resultado == "Tradução stub"
-    # Duas falhas transitórias + uma sucesso.
-    assert len(stub.requisicoes) == 3
+    assert result == "Tradução stub"
+    # Two transient failures + one success.
+    assert len(stub.requests) == 3
 
 
-def test_esgota_tentativas_e_expoe_erro(stub_llm):
+def test_exhausts_attempts_and_raises_error(stub_llm):
     stub, endpoint = stub_llm
-    stub.falhas_transitorias = 99  # nunca vai sucesso
+    stub.transient_failures = 99  # never succeeds
 
     with pytest.raises(LLMError):
         chat_completions(endpoint, "sys", "user", base_delay=0, max_attempts=3)
 
-    # Esgotou exatamente as tentativas configuradas.
-    assert len(stub.requisicoes) == 3
+    # Exhausted exactly the configured number of attempts.
+    assert len(stub.requests) == 3
 
 
-def test_resposta_200_malformada_gera_erro_claro(stub_llm):
+def test_malformed_200_response_raises_a_clear_error(stub_llm):
     stub, endpoint = stub_llm
-    stub.resposta_malformada = True
+    stub.malformed_response = True
 
     with pytest.raises(LLMError) as info:
         chat_completions(endpoint, "sys", "user", base_delay=0, max_attempts=1)
 
-    # A mensagem deve explicar o formato inesperado, não um KeyError cru.
+    # The message must explain the unexpected shape, not a raw KeyError.
     assert "resposta inesperada" in str(info.value)
-    # Resposta 200 não é transitória: não deve repetir.
-    assert len(stub.requisicoes) == 1
+    # A 200 response is not transient: it must not be retried.
+    assert len(stub.requests) == 1
 
 
-def test_endpoint_informado_e_respeitado(stub_llm):
+def test_given_endpoint_is_respected(stub_llm):
     stub, endpoint = stub_llm
 
-    # Uma barra final no endpoint não deve quebrar a montagem da rota.
-    resultado = chat_completions(endpoint + "/", "sys", "user", base_delay=0)
+    # A trailing slash on the endpoint must not break the route assembly.
+    result = chat_completions(endpoint + "/", "sys", "user", base_delay=0)
 
-    assert resultado == "Tradução stub"
-    assert stub.requisicoes[0][0] == "/v1/chat/completions"
+    assert result == "Tradução stub"
+    assert stub.requests[0][0] == "/v1/chat/completions"

@@ -1,13 +1,13 @@
-"""CLI do pipeline de tradução PT-BR.
+"""CLI for the PT-BR translation pipeline.
 
-Subcomandos:
-    ingest    lê o arquivo de entrada e monta a fila no SQLite
-    serve     sobe o llama-server local (ou aceita um endpoint existente)
-    translate traduz a fila em batches de 50
-    review    revisa as traduções (passa ou corrige)
-    status    mostra contagens por estado
-    export    gera o ptGB.json final
-    run       orquestra o fluxo completo (traduz → revisa → confirma)
+Subcommands:
+    ingest    reads the input file and builds the queue in SQLite
+    serve     starts the local llama-server (or accepts an existing endpoint)
+    translate translates the queue in batches of 50
+    review    reviews the translations (passes or corrects)
+    status    shows counts per state
+    export    generates the final ptGB.json
+    run       orchestrates the full flow (translate → review → confirm)
 """
 
 import argparse
@@ -15,18 +15,18 @@ import shutil
 import subprocess
 import sys
 
-from src.fila import conectar, ingestar
-from src.revisao import revisar_fila
-from src.traduzao import traduzir_fila
+from src.fila import connect, ingest
+from src.revisao import review_queue
+from src.traduzao import translate_queue
 
-# Modelo e flags acordados para o llama-server (ticket 02).
-_MODELO = "Qwen4-35B-A3B-UD-IQ3_XXS"
+# Model and flags agreed for the llama-server (ticket 02).
+_MODEL = "Qwen4-35B-A3B-UD-IQ3_XXS"
 _ALIAS = "qwen4-35b-a3b"
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
     try:
-        total = ingestar(args.db, args.input)
+        total = ingest(args.db, args.input)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"Erro no ingest: {exc}", file=sys.stderr)
         return 1
@@ -34,47 +34,47 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
-_ENDPOINT_PADRAO = "http://localhost:8080"  # mesma porta do subcomando serve
+_DEFAULT_ENDPOINT = "http://localhost:8080"  # same port as the serve subcommand
 
 
 def _cmd_translate(args: argparse.Namespace) -> int:
-    con = conectar(args.db)
+    con = connect(args.db)
     try:
-        resumo = traduzir_fila(
-            con, args.endpoint or _ENDPOINT_PADRAO, dedup=args.dedup
+        summary = translate_queue(
+            con, args.endpoint or _DEFAULT_ENDPOINT, dedup=args.dedup
         )
     finally:
         con.close()
     print(
-        f"Tradução concluída: {resumo['traduzidos']} traduzida(s), "
-        f"{resumo['falhas']} falha(s)."
+        f"Tradução concluída: {summary['translated']} traduzida(s), "
+        f"{summary['failures']} falha(s)."
     )
     return 0
 
 
 def _cmd_review(args: argparse.Namespace) -> int:
-    con = conectar(args.db)
+    con = connect(args.db)
     try:
-        resumo = revisar_fila(con, args.endpoint or _ENDPOINT_PADRAO)
+        summary = review_queue(con, args.endpoint or _DEFAULT_ENDPOINT)
     finally:
         con.close()
     print(
-        f"Revisão concluída: {resumo['passou']} passou, "
-        f"{resumo['corrigida']} corrigida, {resumo['falhas']} falha(s)."
+        f"Revisão concluída: {summary['passed']} passou, "
+        f"{summary['corrected']} corrigida, {summary['failures']} falha(s)."
     )
-    for chave, valor in resumo["irrecuperaveis"]:
-        print(f"  Falhou [{chave}]: {valor}")
+    for key, value in summary["unrecoverable"]:
+        print(f"  Falhou [{key}]: {value}")
     return 0
 
 
-def construir_argv_serve(porta: int) -> list[str]:
-    """Monta o argv do llama-server com o modelo e as flags acordadas.
+def build_serve_argv(port: int) -> list[str]:
+    """Builds the llama-server argv with the agreed model and flags.
 
-    Função pura: apenas devolve a lista de argumentos, sem executar nada.
+    Pure function: only returns the argument list, without executing anything.
     """
     return [
         "llama-server",
-        "-m", _MODELO,
+        "-m", _MODEL,
         "--alias", _ALIAS,
         "--spec-type", "draft-mtp",
         "--spec-draft-n-max", "2",
@@ -92,7 +92,7 @@ def construir_argv_serve(porta: int) -> list[str]:
         "--top-k", "20",
         "--min-p", "0.0",
         "--host", "0.0.0.0",
-        "--port", str(porta),
+        "--port", str(port),
     ]
 
 
@@ -104,18 +104,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    argv = construir_argv_serve(args.port)
+    argv = build_serve_argv(args.port)
     try:
-        resultado = subprocess.run(argv)
+        result = subprocess.run(argv)
     except OSError as exc:
         print(f"Erro ao executar o llama-server: {exc}", file=sys.stderr)
         return 1
-    if resultado.returncode != 0:
+    if result.returncode != 0:
         print(
-            f"llama-server terminou com código {resultado.returncode}.",
+            f"llama-server terminou com código {result.returncode}.",
             file=sys.stderr,
         )
-    return resultado.returncode
+    return result.returncode
 
 
 def build_parser() -> argparse.ArgumentParser:

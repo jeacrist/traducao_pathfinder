@@ -1,18 +1,18 @@
-"""Testes do subcomando `serve` da CLI.
+"""Tests for the `serve` subcommand of the CLI.
 
-A montagem do argv é uma função pura (testada com valores literais do ticket)
-e a execução é exercitada com `subprocess.run`/`shutil.which` monkeypatchados —
-nenhum teste depende de llama-server instalado.
+The argv assembly is a pure function (tested with the ticket's literal values)
+and the execution is exercised with `subprocess.run`/`shutil.which`
+monkeypatched — no test depends on llama-server being installed.
 """
 
 import shutil
 import subprocess
 
-from src.cli import construir_argv_serve, main
+from src.cli import build_serve_argv, main
 
 
-def test_argv_do_serve_usa_o_modelo_e_as_flags_acordadas():
-    argv = construir_argv_serve(8080)
+def test_serve_argv_uses_the_agreed_model_and_flags():
+    argv = build_serve_argv(8080)
 
     assert argv == [
         "llama-server",
@@ -38,34 +38,34 @@ def test_argv_do_serve_usa_o_modelo_e_as_flags_acordadas():
     ]
 
 
-def test_argv_do_serve_respeita_a_porta_informada():
-    argv = construir_argv_serve(9090)
+def test_serve_argv_respects_the_given_port():
+    argv = build_serve_argv(9090)
 
     assert argv[-2:] == ["--port", "9090"]
 
 
-def test_serve_falha_com_mensagem_clara_sem_o_binario(monkeypatch, capsys):
+def test_serve_fails_with_a_clear_message_without_the_binary(monkeypatch, capsys):
     monkeypatch.setattr(shutil, "which", lambda nome: None)
 
-    codigo = main(["serve"])
+    code = main(["serve"])
 
-    assert codigo != 0
+    assert code != 0
     erro = capsys.readouterr().err
     assert "llama-server" in erro
     assert "Traceback" not in erro
 
 
-def test_serve_executa_o_llama_server_com_o_argv_montado(monkeypatch):
+def test_serve_runs_the_llama_server_with_the_assembled_argv(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda nome: "/usr/bin/llama-server")
-    capturado = {}
+    captured = {}
 
     def fake_run(argv, **kwargs):
-        capturado["argv"] = argv
+        captured["argv"] = argv
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    codigo = main(["serve", "--port", "9090"])
+    code = main(["serve", "--port", "9090"])
 
-    assert codigo == 0
-    assert capturado["argv"] == construir_argv_serve(9090)
+    assert code == 0
+    assert captured["argv"] == build_serve_argv(9090)

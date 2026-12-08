@@ -1,23 +1,23 @@
-"""Tradução da fila em batches de 50 (ticket 03).
+"""Queue translation in batches of 50 (ticket 03).
 
-Uma string por chamada ao LLM (contexto mínimo), com checkpoint por string:
-cada job é commitado individualmente, então matar o processo e rodar de novo
-retoma exatamente das strings não concluídas.
+One string per LLM call (minimal context), with per-string checkpointing:
+each job is committed individually, so killing the process and running again
+resumes exactly from the strings that were not completed.
 
-Strings que falham após os retries viram `falhou` com o erro registrado, sem
-bloquear o batch.
+Strings that fail after retries become `falhou` with the error recorded,
+without blocking the batch.
 """
 
 import sqlite3
 
 from src.llm import LLMError, chat_completions
 
-# Tamanho de lote acordado no ticket/spec.
+# Batch size agreed in the ticket/spec.
 BATCH_SIZE = 50
 
-# Prompt de sistema adaptado do antigo pipeline (src/example.config.py): as
-# instruções fixas sobre campos especiais, HTML e quebras de linha. No novo
-# fluxo o prompt do usuário é a própria string (contexto mínimo).
+# System prompt adapted from the old pipeline's instructions: the fixed
+# guidance about special fields, HTML and line breaks. In the new flow the
+# user prompt is the string itself (minimal context).
 _SYSTEM_PROMPT = (
     "Seja um tradutor. Traduza o texto do usuário para o português do Brasil, "
     "respondendo apenas com a tradução. Não remova os campos especiais do "
@@ -35,7 +35,7 @@ _SYSTEM_PROMPT = (
 )
 
 
-def traduzir_fila(
+def translate_queue(
     con: sqlite3.Connection,
     endpoint: str,
     *,
@@ -44,27 +44,27 @@ def traduzir_fila(
     max_attempts: int = 3,
     base_delay: float = 1.0,
 ) -> dict:
-    """Traduz todos os jobs `pendente` em lotes de `batch_size`.
+    """Translate all `pendente` jobs in batches of `batch_size`.
 
-    Cada job é um trabalho independente: uma string por chamada ao LLM,
-    commit individual (checkpoint por string). Falhas após os retries viram
-    `falhou` com o erro registrado e não bloqueiam o lote.
+    Each job is independent work: one string per LLM call, individual commit
+    (per-string checkpoint). Failures after retries become `falhou` with the
+    error recorded and do not block the batch.
 
-    Retorna o resumo `{"traduzidos": n, "falhas": n}`.
+    Returns the summary `{"translated": n, "failures": n}`.
     """
-    traduzidos = 0
-    falhas = 0
+    translated = 0
+    failures = 0
     while True:
-        lote = con.execute(
+        batch = con.execute(
             "SELECT id, value FROM jobs WHERE state = 'pendente' "
             "ORDER BY id LIMIT ?",
             (batch_size,),
         ).fetchall()
-        if not lote:
+        if not batch:
             break
-        for job_id, value in lote:
+        for job_id, value in batch:
             try:
-                traducao, chamadas = _traduzir_string(
+                translation, calls = _translate_string(
                     con, endpoint, value,
                     dedup=dedup, max_attempts=max_attempts, base_delay=base_delay,
                 )
@@ -76,20 +76,20 @@ def traduzir_fila(
                     (str(exc), job_id),
                 )
                 con.commit()
-                falhas += 1
+                failures += 1
                 continue
             con.execute(
                 "UPDATE jobs SET state = 'traduzida', traducao = ?, error = NULL, "
                 "attempts = attempts + ?, updated_at = datetime('now') "
                 "WHERE id = ?",
-                (traducao, chamadas, job_id),
+                (translation, calls, job_id),
             )
             con.commit()
-            traduzidos += 1
-    return {"traduzidos": traduzidos, "falhas": falhas}
+            translated += 1
+    return {"translated": translated, "failures": failures}
 
 
-def _traduzir_string(
+def _translate_string(
     con: sqlite3.Connection,
     endpoint: str,
     value: str,
@@ -98,22 +98,22 @@ def _traduzir_string(
     max_attempts: int,
     base_delay: float,
 ) -> tuple[str, int]:
-    """Traduz uma string; retorna (tradução, nº de chamadas ao LLM).
+    """Translate one string; return (translation, number of LLM calls).
 
-    Com `dedup`, textos idênticos já traduzidos são reaproveitados sem nova
-    chamada ao LLM (0 chamadas).
+    With `dedup`, identical texts already translated are reused without a new
+    LLM call (0 calls).
     """
     if dedup:
-        existente = con.execute(
+        existing = con.execute(
             "SELECT traducao FROM jobs "
             "WHERE value = ? AND state IN ('traduzida', 'revisada') "
             "AND traducao IS NOT NULL LIMIT 1",
             (value,),
         ).fetchone()
-        if existente is not None:
-            return existente[0], 0
-    traducao = chat_completions(
+        if existing is not None:
+            return existing[0], 0
+    translation = chat_completions(
         endpoint, _SYSTEM_PROMPT, value,
         max_attempts=max_attempts, base_delay=base_delay,
     )
-    return traducao, 1
+    return translation, 1

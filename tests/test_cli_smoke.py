@@ -13,4 +13,4 @@ def test_parser_requires_subcommand():
         parser.parse_args([])
     except SystemExit:
         return
-    raise AssertionError("esperava SystemExit sem subcomando")
+    raise AssertionError("expected SystemExit without a subcommand")

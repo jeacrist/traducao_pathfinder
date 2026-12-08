@@ -1,101 +1,102 @@
-"""Validador regex da estrutura das traduções (ticket 04).
+"""Regex validator for the translation structure (ticket 04).
 
-Compara a estrutura do texto traduzido com a do original: campos especiais
-(`{0}`, `{{mf|...}}`, `{{q|...}}` e afins), tags HTML e quebras de linha
-literais (`\\n`). É função pura (sem banco, sem rede): recebe os dois textos
-e devolve a lista de problemas; lista vazia significa estrutura preservada.
+Compares the structure of the translated text against the original: special
+fields (`{0}`, `{{mf|...}}`, `{{q|...}}` and the like), HTML tags and literal
+line breaks (`\\n`). It is a pure function (no database, no network): it
+receives both texts and returns the list of problems; an empty list means the
+structure was preserved.
 
-Regras por tipo de campo:
-    `{...}`         multiset exato (ex.: `{0}`);
-    `{{mf|...}}`    só a quantidade importa — o texto interno é traduzido;
-    `{{q|...}}`     multiset exato — nada dentro pode ser traduzido;
-    `{{...}}` resto multiset exato (ex.: `{{/q}}`);
-    `<tag>`         multiset exato de tags HTML;
-    `\\n` literal   contagem igual.
+Rules per field type:
+    `{...}`         exact multiset (e.g.: `{0}`);
+    `{{mf|...}}`    only the count matters — the inner text is translated;
+    `{{q|...}}`     exact multiset — nothing inside may be translated;
+    `{{...}}`       rest is an exact multiset (e.g.: `{{/q}}`);
+    `<tag>`         exact multiset of HTML tags;
+    `\\n` literal   equal count.
 """
 
 import re
 from collections import Counter
 
-_CAMPO_DUPLA = re.compile(r"\{\{.*?\}\}")
-_CAMPO_SIMPLES = re.compile(r"\{[^{}]*\}")
-_TAG_HTML = re.compile(r"<[^>]+>")
+_DOUBLE_FIELD = re.compile(r"\{\{.*?\}\}")
+_SINGLE_FIELD = re.compile(r"\{[^{}]*\}")
+_HTML_TAG = re.compile(r"<[^>]+>")
 
 
-def validar(original: str, texto: str) -> list[str]:
-    """Compara a estrutura de `texto` (tradução) com a de `original`.
+def validate(original: str, text: str) -> list[str]:
+    """Compares the structure of `text` (translation) against `original`.
 
-    Retorna a lista de problemas de estrutura encontrados; lista vazia
-    significa que a tradução pode seguir.
+    Returns the list of structure problems found; an empty list means the
+    translation can go through.
     """
-    problemas: list[str] = []
-    _comparar_campos_duplos(original, texto, problemas)
+    problems: list[str] = []
+    _compare_double_fields(original, text, problems)
 
-    # Campos `{...}`: com os grupos `{{...}}` removidos, o que sobra não tem
-    # chaves duplas residuais e o padrão simples é seguro.
-    _comparar_colecoes(
-        _CAMPO_SIMPLES.findall(_remover_campos_duplos(original)),
-        _CAMPO_SIMPLES.findall(_remover_campos_duplos(texto)),
+    # `{...}` fields: with the `{{...}}` groups removed, what is left has no
+    # residual double braces and the simple pattern is safe.
+    _compare_collections(
+        _SINGLE_FIELD.findall(_remove_double_fields(original)),
+        _SINGLE_FIELD.findall(_remove_double_fields(text)),
         "campo especial",
-        problemas,
+        problems,
     )
-    _comparar_colecoes(
-        _TAG_HTML.findall(original),
-        _TAG_HTML.findall(texto),
+    _compare_collections(
+        _HTML_TAG.findall(original),
+        _HTML_TAG.findall(text),
         "tag HTML",
-        problemas,
+        problems,
     )
-    if original.count("\\n") != texto.count("\\n"):
-        problemas.append("quebra de linha \\n com contagem diferente")
-    return problemas
+    if original.count("\\n") != text.count("\\n"):
+        problems.append("quebra de linha \\n com contagem diferente")
+    return problems
 
 
-def _comparar_campos_duplos(original: str, texto: str, problemas: list[str]) -> None:
-    grupos_original = _CAMPO_DUPLA.findall(original)
-    grupos_texto = _CAMPO_DUPLA.findall(texto)
+def _compare_double_fields(original: str, text: str, problems: list[str]) -> None:
+    original_groups = _DOUBLE_FIELD.findall(original)
+    text_groups = _DOUBLE_FIELD.findall(text)
 
-    # `{{mf|...}}`: apenas a quantidade importa (o texto interno é traduzido).
-    qtd_mf_original = sum(1 for g in grupos_original if _tipo(g) == "mf")
-    qtd_mf_texto = sum(1 for g in grupos_texto if _tipo(g) == "mf")
-    if qtd_mf_original != qtd_mf_texto:
-        problemas.append(
-            f"campos {{{{mf|...}}}}: {qtd_mf_original} no original, "
-            f"{qtd_mf_texto} na tradução"
+    # `{{mf|...}}`: only the count matters (the inner text is translated).
+    mf_count_original = sum(1 for g in original_groups if _field_type(g) == "mf")
+    mf_count_text = sum(1 for g in text_groups if _field_type(g) == "mf")
+    if mf_count_original != mf_count_text:
+        problems.append(
+            f"campos {{{{mf|...}}}}: {mf_count_original} no original, "
+            f"{mf_count_text} na tradução"
         )
 
-    # `{{q|...}}` e demais `{{...}}`: multiset exato, nada pode mudar.
-    _comparar_colecoes(
-        [g for g in grupos_original if _tipo(g) != "mf"],
-        [g for g in grupos_texto if _tipo(g) != "mf"],
+    # `{{q|...}}` and other `{{...}}`: exact multiset, nothing may change.
+    _compare_collections(
+        [g for g in original_groups if _field_type(g) != "mf"],
+        [g for g in text_groups if _field_type(g) != "mf"],
         "campo especial {{...}}",
-        problemas,
+        problems,
     )
 
 
-def _tipo(campo_duplo: str) -> str:
-    """Classifica um campo `{{...}}`: 'mf', 'q' ou 'outro'."""
-    conteudo = campo_duplo[2:-2]
-    if conteudo.startswith("mf|"):
+def _field_type(double_field: str) -> str:
+    """Classifies a `{{...}}` field: 'mf', 'q' or 'other'."""
+    content = double_field[2:-2]
+    if content.startswith("mf|"):
         return "mf"
-    if conteudo.startswith("q|"):
+    if content.startswith("q|"):
         return "q"
     return "outro"
 
 
-def _remover_campos_duplos(texto: str) -> str:
-    return _CAMPO_DUPLA.sub("", texto)
+def _remove_double_fields(text: str) -> str:
+    return _DOUBLE_FIELD.sub("", text)
 
 
-def _comparar_colecoes(
+def _compare_collections(
     original: list[str],
-    texto: list[str],
-    rotulo: str,
-    problemas: list[str],
+    text: list[str],
+    label: str,
+    problems: list[str],
 ) -> None:
-    """Compara duas coleções como multiset, registrando faltas e sobras."""
-    faltando = Counter(original) - Counter(texto)
-    sobrando = Counter(texto) - Counter(original)
-    for item in sorted(faltando):
-        problemas.append(f"{rotulo} {item} ausente na tradução")
-    for item in sorted(sobrando):
-        problemas.append(f"{rotulo} {item} não esperado na tradução")
+    """Compares two collections as a multiset, recording missing and extra items."""
+    missing = Counter(original) - Counter(text)
+    extra = Counter(text) - Counter(original)
+    for item in sorted(missing):
+        problems.append(f"{label} {item} ausente na tradução")
+    for item in sorted(extra):
+        problems.append(f"{label} {item} não esperado na tradução")

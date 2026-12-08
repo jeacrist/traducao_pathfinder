@@ -1,6 +1,6 @@
-"""Testes e2e do subcomando `ingest` da CLI (seam: CLI ponta a ponta).
+"""E2E tests for the `ingest` subcommand of the CLI (seam: end-to-end CLI).
 
-O banco SQLite gerado pela CLI é o artefato observável da fila.
+The SQLite database produced by the CLI is the observable artifact of the queue.
 """
 
 import json
@@ -24,44 +24,44 @@ def _rows(db_path: Path) -> list[tuple]:
         con.close()
 
 
-def test_ingest_cria_fila_com_uma_linha_por_string(tmp_path):
+def test_ingest_creates_queue_with_one_row_per_string(tmp_path):
     db = tmp_path / "fila.sqlite3"
     assert main(["ingest", "--input", str(FIXTURE), "--db", str(db)]) == 0
 
-    esperado = json.loads(FIXTURE.read_text(encoding="utf-8"))["strings"]
+    expected = json.loads(FIXTURE.read_text(encoding="utf-8"))["strings"]
     rows = _rows(db)
 
-    # Uma linha por string do arquivo, todas `pendente`.
-    assert len(rows) == len(esperado)
-    assert all(estado == "pendente" for _, _, estado, _, _ in rows)
-    assert [key for key, *_ in rows] == [s["Key"] for s in esperado]
+    # One row per string in the file, all `pendente`.
+    assert len(rows) == len(expected)
+    assert all(state == "pendente" for _, _, state, _, _ in rows)
+    assert [key for key, *_ in rows] == [s["Key"] for s in expected]
 
-    # Strings com mesmo `Value` permanecem como jobs separados (dedup é ticket 03).
+    # Strings with the same `Value` stay as separate jobs (dedup is ticket 03).
     assert rows[0][1] == rows[2][1] == "Damage bonus"
 
-    # Campos de retry/erro existem e começam zerados/vazios.
+    # Retry/error fields exist and start zeroed/empty.
     assert all(attempts == 0 and error is None for _, _, _, attempts, error in rows)
 
 
-def test_ingest_idempotente_nao_duplica_jobs(tmp_path):
+def test_ingest_is_idempotent_and_does_not_duplicate_jobs(tmp_path):
     db = tmp_path / "fila.sqlite3"
     main(["ingest", "--input", str(FIXTURE), "--db", str(db)])
-    antes = _rows(db)
+    before = _rows(db)
 
     main(["ingest", "--input", str(FIXTURE), "--db", str(db)])
 
-    assert _rows(db) == antes
+    assert _rows(db) == before
 
 
-def test_schema_aceita_apenas_os_estados_definidos(tmp_path):
+def test_schema_accepts_only_the_defined_states(tmp_path):
     db = tmp_path / "fila.sqlite3"
     main(["ingest", "--input", str(FIXTURE), "--db", str(db)])
 
     con = sqlite3.connect(db)
     try:
-        for estado in ("traduzida", "revisada", "falhou"):
-            con.execute("UPDATE jobs SET state = ? WHERE id = 1", (estado,))
-            assert con.execute("SELECT state FROM jobs WHERE id = 1").fetchone()[0] == estado
+        for state in ("traduzida", "revisada", "falhou"):
+            con.execute("UPDATE jobs SET state = ? WHERE id = 1", (state,))
+            assert con.execute("SELECT state FROM jobs WHERE id = 1").fetchone()[0] == state
         con.commit()
 
         with pytest.raises(sqlite3.IntegrityError):
@@ -70,7 +70,7 @@ def test_schema_aceita_apenas_os_estados_definidos(tmp_path):
         con.close()
 
 
-def test_ingest_arquivo_inexistente_falha_sem_criar_banco(tmp_path, capsys):
+def test_ingest_missing_file_fails_without_creating_db(tmp_path, capsys):
     db = tmp_path / "fila.sqlite3"
 
     assert main(["ingest", "--input", str(tmp_path / "nao-existe.json"), "--db", str(db)]) == 1
@@ -78,12 +78,12 @@ def test_ingest_arquivo_inexistente_falha_sem_criar_banco(tmp_path, capsys):
     assert "nao-existe.json" in capsys.readouterr().err
 
 
-def test_ingest_item_malformado_falha_sem_criar_banco(tmp_path):
+def test_ingest_malformed_item_fails_without_creating_db(tmp_path):
     db = tmp_path / "fila.sqlite3"
-    entrada = tmp_path / "malformado.json"
-    entrada.write_text(
+    input_path = tmp_path / "malformado.json"
+    input_path.write_text(
         json.dumps({"strings": [{"Value": "texto sem Key"}]}), encoding="utf-8"
     )
 
-    assert main(["ingest", "--input", str(entrada), "--db", str(db)]) == 1
+    assert main(["ingest", "--input", str(input_path), "--db", str(db)]) == 1
     assert not db.exists()

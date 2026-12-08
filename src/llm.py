@@ -1,12 +1,12 @@
-"""Cliente LLM para endpoints OpenAI-compatíveis (/v1/chat/completions).
+"""LLM client for OpenAI-compatible endpoints (/v1/chat/completions).
 
-Usa apenas a stdlib (urllib.request). Envia system prompt + user prompt com a
-amostragem acordada para o modelo local (temperature 1.0, top_p 0.95, top_k 20;
-`top_k` vai como campo extra no corpo — o llama.cpp aceita).
+Uses only the stdlib (urllib.request). Sends the system prompt + user prompt
+with the sampling agreed for the local model (temperature 1.0, top_p 0.95,
+top_k 20; `top_k` goes as an extra field in the body — llama.cpp accepts it).
 
-Chamadas são repetidas com backoff exponencial enquanto o erro for transitório
-(HTTP 5xx/429 ou falha de rede). Esgotadas as tentativas, levanta `LLMError`
-com a mensagem, para o chamador marcar o job como `falhou`.
+Calls are repeated with exponential backoff while the error is transient
+(HTTP 5xx/429 or network failure). Once attempts are exhausted, raises
+`LLMError` with the message, so the caller can mark the job as `falhou`.
 """
 
 import json
@@ -14,22 +14,22 @@ import time
 import urllib.error
 import urllib.request
 
-# Amostragem acordada para o modelo local (Qwen4-35B-A3B-UD-IQ3_XXS).
+# Sampling agreed for the local model (Qwen4-35B-A3B-UD-IQ3_XXS).
 _TEMPERATURE = 1.0
 _TOP_P = 0.95
 _TOP_K = 20
 
-# Modelo usado nas chamadas: o alias registrado no llama-server (--alias).
-_MODELO_PADRAO = "qwen4-35b-a3b"
+# Model used in calls: the alias registered in the llama-server (--alias).
+_DEFAULT_MODEL = "qwen4-35b-a3b"
 
-_TIMEOUT_PADRAO = 120.0
+_DEFAULT_TIMEOUT = 120.0
 
 
 class LLMError(Exception):
-    """Falha ao chamar o LLM após esgotadas as tentativas."""
+    """Failure calling the LLM after all attempts were exhausted."""
 
 
-def _montar_payload(system_prompt: str, user_prompt: str, model: str) -> dict:
+def _build_payload(system_prompt: str, user_prompt: str, model: str) -> dict:
     return {
         "model": model,
         "messages": [
@@ -42,35 +42,35 @@ def _montar_payload(system_prompt: str, user_prompt: str, model: str) -> dict:
     }
 
 
-def _eh_transitorio(exc: BaseException) -> bool:
-    """Erros para os quais vale a pena tentar de novo."""
+def _is_transient(exc: BaseException) -> bool:
+    """Errors for which it is worth trying again."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code >= 500 or exc.code == 429
     if isinstance(exc, urllib.error.URLError):
-        return True  # falha de rede/conexão
+        return True  # network/connection failure
     return False
 
 
-def _extrair_conteudo(corpo) -> str:
-    """Extrai o conteúdo da resposta, com mensagem clara se o formato vier errado."""
+def _extract_content(body) -> str:
+    """Extracts the content from the response, with a clear message if the format is wrong."""
     try:
-        return corpo["choices"][0]["message"]["content"]
+        return body["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise ValueError(f"resposta inesperada do servidor: {corpo!r}") from exc
+        raise ValueError(f"resposta inesperada do servidor: {body!r}") from exc
 
 
 def _post_openai(url: str, payload: dict, timeout: float) -> str:
-    """Faz o POST OpenAI-compatível e retorna o conteúdo da resposta."""
-    dados = json.dumps(payload).encode("utf-8")
-    requisicao = urllib.request.Request(
+    """Performs the OpenAI-compatible POST and returns the response content."""
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
         url,
-        data=dados,
+        data=data,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(requisicao, timeout=timeout) as resposta:
-        corpo = json.loads(resposta.read().decode("utf-8"))
-    return _extrair_conteudo(corpo)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    return _extract_content(body)
 
 
 def chat_completions(
@@ -78,35 +78,35 @@ def chat_completions(
     system_prompt: str,
     user_prompt: str,
     *,
-    model: str = _MODELO_PADRAO,
+    model: str = _DEFAULT_MODEL,
     max_attempts: int = 3,
     base_delay: float = 1.0,
-    timeout: float = _TIMEOUT_PADRAO,
+    timeout: float = _DEFAULT_TIMEOUT,
 ) -> str:
-    """Chama o endpoint e retorna o texto da resposta do assistente.
+    """Calls the endpoint and returns the assistant's response text.
 
-    `endpoint` é a raiz de um servidor OpenAI-compatível (ex.:
-    http://localhost:8080). A rota `/v1/chat/completions` é acrescentada.
+    `endpoint` is the root of an OpenAI-compatible server (e.g.:
+    http://localhost:8080). The `/v1/chat/completions` route is appended.
 
-    Levanta `LLMError` quando todas as tentativas falham; a exceção traz a
-    causa original, permitindo que o chamador registre o motivo em `falhou`.
+    Raises `LLMError` when all attempts fail; the exception carries the
+    original cause, letting the caller record the reason in `falhou`.
     """
     url = endpoint.rstrip("/") + "/v1/chat/completions"
-    payload = _montar_payload(system_prompt, user_prompt, model)
+    payload = _build_payload(system_prompt, user_prompt, model)
 
-    ultima_falha: Exception | None = None
-    tentativas = 0
-    for tentativa in range(1, max_attempts + 1):
-        tentativas = tentativa
+    last_failure: Exception | None = None
+    attempts = 0
+    for attempt in range(1, max_attempts + 1):
+        attempts = attempt
         try:
             return _post_openai(url, payload, timeout)
         except Exception as exc:
-            ultima_falha = exc
-            if tentativa < max_attempts and _eh_transitorio(exc):
-                time.sleep(base_delay * (2 ** (tentativa - 1)))
+            last_failure = exc
+            if attempt < max_attempts and _is_transient(exc):
+                time.sleep(base_delay * (2 ** (attempt - 1)))
                 continue
             break
 
     raise LLMError(
-        f"Falha ao chamar o LLM após {tentativas} tentativa(s): {ultima_falha}"
-    ) from ultima_falha
+        f"Falha ao chamar o LLM após {attempts} tentativa(s): {last_failure}"
+    ) from last_failure
